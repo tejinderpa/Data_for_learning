@@ -20,106 +20,11 @@ import {
 import { CSS } from '@dnd-kit/utilities';
 import {
   GripVertical, Trash2, Copy, Eye, CheckCircle2, Plus, RefreshCw,
-  Layers, Zap, Ghost, Settings2, ChevronDown, Search, Brain, FlaskConical, Stethoscope, ShieldCheck, UserMinus, Star, CreditCard, Activity
+  Layers, Zap, Ghost, Settings2, Brain, FlaskConical, Stethoscope, ShieldCheck, UserMinus, Star, CreditCard, Activity
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { SemanticsPanel } from './SemanticsPanel';
-
-// ─── Type Selector Dropdown ────────────────────────────────────────────────
-const TypeSelector = ({ value, generators, onChange }: {
-  value: string;
-  generators: Record<string, any>;
-  onChange: (type: string) => void;
-}) => {
-  const [open, setOpen] = useState(false);
-  const [search, setSearch] = useState('');
-  const ref = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    const handler = (e: MouseEvent) => {
-      if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false);
-    };
-    document.addEventListener('mousedown', handler);
-    return () => document.removeEventListener('mousedown', handler);
-  }, []);
-
-  const allTypes = Object.keys(generators);
-  const filtered = allTypes.filter(t => t.toLowerCase().includes(search.toLowerCase()));
-
-  // Group by category
-  const categories: Record<string, string[]> = {};
-  filtered.forEach(t => {
-    const cat = generators[t]?.category || 'Other';
-    if (!categories[cat]) categories[cat] = [];
-    categories[cat].push(t);
-  });
-
-  return (
-    <div ref={ref} className="relative">
-      <button
-        onClick={() => { setOpen(o => !o); setSearch(''); }}
-        className="flex items-center gap-1.5 px-3 py-1.5 bg-white/5 hover:bg-white/10 border border-white/10 hover:border-blue-500/50 rounded-lg text-xs font-mono text-blue-300 transition-all min-w-[120px] justify-between group"
-      >
-        <span className="truncate max-w-[100px]">{value}</span>
-        <ChevronDown className={`w-3 h-3 text-white/30 transition-transform ${open ? 'rotate-180' : ''}`} />
-      </button>
-
-      <AnimatePresence>
-        {open && (
-          <motion.div
-            initial={{ opacity: 0, y: -6, scale: 0.97 }}
-            animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: -4, scale: 0.97 }}
-            transition={{ duration: 0.12 }}
-            className="absolute top-full mt-1 left-0 z-50 w-56 bg-[#18191f] border border-white/10 rounded-xl shadow-2xl shadow-black/60 overflow-hidden"
-          >
-            {/* Search */}
-            <div className="p-2 border-b border-white/5">
-              <div className="flex items-center gap-2 px-2 py-1.5 bg-white/5 rounded-lg">
-                <Search className="w-3 h-3 text-white/30" />
-                <input
-                  autoFocus
-                  type="text"
-                  placeholder="Search types..."
-                  value={search}
-                  onChange={e => setSearch(e.target.value)}
-                  className="bg-transparent text-xs text-white outline-none w-full placeholder:text-white/20"
-                />
-              </div>
-            </div>
-
-            {/* Options */}
-            <div className="max-h-64 overflow-y-auto p-1">
-              {Object.entries(categories).map(([cat, types]) => (
-                <div key={cat}>
-                  <div className="px-2 py-1 text-[9px] font-black uppercase tracking-widest text-white/20 mt-1">
-                    {cat}
-                  </div>
-                  {types.map(t => (
-                    <button
-                      key={t}
-                      onClick={() => { onChange(t); setOpen(false); }}
-                      className={`w-full text-left px-3 py-1.5 rounded-lg text-xs font-mono transition-all ${
-                        t === value
-                          ? 'bg-blue-600/30 text-blue-300'
-                          : 'text-white/60 hover:bg-white/5 hover:text-white'
-                      }`}
-                    >
-                      {t}
-                    </button>
-                  ))}
-                </div>
-              ))}
-              {filtered.length === 0 && (
-                <div className="px-3 py-4 text-xs text-white/20 text-center">No matches</div>
-              )}
-            </div>
-          </motion.div>
-        )}
-      </AnimatePresence>
-    </div>
-  );
-};
+import { TypeSelector, OpaqueSelect, defaultsFromSchema, MENU_SURFACE, MENU_BG } from './TypeSelector';
 
 // ─── Scenario Selector ─────────────────────────────────────────────────────
 const ScenarioSelector = () => {
@@ -176,7 +81,8 @@ const ScenarioSelector = () => {
             initial={{ opacity: 0, y: -6, scale: 0.97 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: -4, scale: 0.97 }}
-            className="absolute top-full mt-2 right-0 z-[60] w-64 bg-[#18191f] border border-white/10 rounded-2xl shadow-2xl shadow-black/80 overflow-hidden p-2"
+            className={`absolute top-full mt-2 right-0 z-[60] w-64 ${MENU_SURFACE} rounded-2xl overflow-hidden p-2`}
+            style={{ backgroundColor: MENU_BG }}
           >
             <div className="px-3 py-2 text-[10px] font-black uppercase tracking-widest text-white/20 mb-1">
               Select ML Scenario
@@ -251,7 +157,10 @@ const QuickOptions = ({ field, generators, onUpdate, onOpenFull }: {
 
   useEffect(() => {
     const handler = (e: MouseEvent) => {
-      if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false);
+      const t = e.target as HTMLElement;
+      // Nested OpaqueSelect menus portal to body — don't close parent popover
+      if (t.closest?.('[data-opaque-dropdown="true"]')) return;
+      if (ref.current && !ref.current.contains(t)) setOpen(false);
     };
     document.addEventListener('mousedown', handler);
     return () => document.removeEventListener('mousedown', handler);
@@ -282,9 +191,10 @@ const QuickOptions = ({ field, generators, onUpdate, onOpenFull }: {
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: -4, scale: 0.97 }}
             transition={{ duration: 0.12 }}
-            className="absolute top-full mt-1 right-0 z-50 w-64 bg-[#18191f] border border-white/10 rounded-xl shadow-2xl shadow-black/60 p-4"
+            className={`absolute top-full mt-1 right-0 z-[200] w-64 ${MENU_SURFACE} p-4`}
+            style={{ backgroundColor: MENU_BG }}
           >
-            <div className="text-[10px] font-black uppercase tracking-widest text-white/30 mb-3">
+            <div className="text-[10px] font-black uppercase tracking-widest text-white/40 mb-3">
               Quick Config — {field.type}
             </div>
 
@@ -297,15 +207,11 @@ const QuickOptions = ({ field, generators, onUpdate, onOpenFull }: {
                   return (
                     <div key={key}>
                       <label className="block text-[10px] text-white/40 uppercase mb-1">{key.replace(/_/g, ' ')}</label>
-                      <select
-                        value={val}
-                        onChange={e => onUpdate({ config: { ...field.config, [key]: e.target.value } })}
-                        className="w-full bg-black/40 border border-white/10 rounded-lg px-2 py-1.5 text-xs text-white outline-none"
-                      >
-                        {s.enum.map((opt: string) => (
-                          <option key={opt} value={opt} className="bg-[#18191f]">{opt}</option>
-                        ))}
-                      </select>
+                      <OpaqueSelect
+                        value={val ?? s.enum[0]}
+                        onChange={(v) => onUpdate({ config: { ...field.config, [key]: v } })}
+                        options={s.enum}
+                      />
                     </div>
                   );
                 }
@@ -319,7 +225,7 @@ const QuickOptions = ({ field, generators, onUpdate, onOpenFull }: {
                         step={s.type === 'number' ? '0.1' : '1'}
                         value={val}
                         onChange={e => onUpdate({ config: { ...field.config, [key]: s.type === 'number' ? parseFloat(e.target.value) : parseInt(e.target.value) } })}
-                        className="w-full bg-black/40 border border-white/10 rounded-lg px-2 py-1.5 text-xs text-white font-mono outline-none"
+                        className="w-full bg-[#1a1b24] border border-white/15 rounded-lg px-2 py-1.5 text-xs text-white font-mono outline-none"
                       />
                     </div>
                   );
@@ -346,7 +252,7 @@ const QuickOptions = ({ field, generators, onUpdate, onOpenFull }: {
                       type="text"
                       value={val ?? ''}
                       onChange={e => onUpdate({ config: { ...field.config, [key]: e.target.value } })}
-                      className="w-full bg-black/40 border border-white/10 rounded-lg px-2 py-1.5 text-xs text-white outline-none"
+                      className="w-full bg-[#1a1b24] border border-white/15 rounded-lg px-2 py-1.5 text-xs text-white outline-none"
                     />
                   </div>
                 );
@@ -400,11 +306,7 @@ const SortableFieldRow = ({
 
   const handleTypeChange = (newType: string) => {
     const gen = generators[newType];
-    const newConfig = Object.keys(gen?.config_schema || {}).reduce((acc: any, key) => {
-      acc[key] = gen.config_schema[key].default;
-      return acc;
-    }, {});
-    updateField(field.id, { type: newType, config: newConfig });
+    updateField(field.id, { type: newType, config: defaultsFromSchema(gen) });
   };
 
   return (

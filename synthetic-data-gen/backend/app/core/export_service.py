@@ -4,14 +4,29 @@ import io
 import zipfile
 import uuid
 import datetime
-from typing import Literal, Dict, Optional
+import csv
+from typing import Literal, Dict, Optional, Any
 from app.core.database import supabase
 
 class ExportService:
     @staticmethod
-    def to_csv(df: pd.DataFrame) -> bytes:
+    def to_csv(
+        df: pd.DataFrame,
+        delimiter: str = ",",
+        quotechar: str = '"',
+        include_headers: bool = True,
+    ) -> bytes:
         output = io.StringIO()
-        df.to_csv(output, index=False)
+        # Map empty quotechar to QUOTE_NONE (escape minimal)
+        quoting = csv.QUOTE_MINIMAL if quotechar else csv.QUOTE_NONE
+        df.to_csv(
+            output,
+            index=False,
+            sep=delimiter if delimiter != "\\t" else "\t",
+            quotechar=quotechar or '"',
+            quoting=quoting if quotechar else csv.QUOTE_MINIMAL,
+            header=include_headers,
+        )
         return output.getvalue().encode('utf-8')
 
     @staticmethod
@@ -24,14 +39,48 @@ class ExportService:
         return output.getvalue().encode('utf-8')
 
     @staticmethod
-    def to_zip(dataframes: Dict[str, pd.DataFrame]) -> bytes:
+    def to_zip(
+        dataframes: Dict[str, pd.DataFrame],
+        delimiter: str = ",",
+        quotechar: str = '"',
+        include_headers: bool = True,
+    ) -> bytes:
         output = io.BytesIO()
         with zipfile.ZipFile(output, 'w', zipfile.ZIP_DEFLATED) as zip_file:
             for table_name, df in dataframes.items():
-                csv_data = io.StringIO()
-                df.to_csv(csv_data, index=False)
-                zip_file.writestr(f"{table_name}.csv", csv_data.getvalue())
+                csv_bytes = ExportService.to_csv(
+                    df,
+                    delimiter=delimiter,
+                    quotechar=quotechar,
+                    include_headers=include_headers,
+                )
+                zip_file.writestr(f"{table_name}.csv", csv_bytes)
         return output.getvalue()
+
+    @staticmethod
+    def _sql_literal(value: Any) -> str:
+        """Safely format a Python value as an SQL literal."""
+        if value is None or (isinstance(value, float) and np.isnan(value)):
+            return "NULL"
+        if isinstance(value, (bool, np.bool_)):
+            return "TRUE" if value else "FALSE"
+        if isinstance(value, (int, np.integer)) and not isinstance(value, (bool, np.bool_)):
+            return str(int(value))
+        if isinstance(value, (float, np.floating)):
+            return str(float(value))
+        # strings and everything else
+        text = str(value).replace("'", "''")
+        return f"'{text}'"
+
+    @staticmethod
+    def to_sql(df: pd.DataFrame, table_name: str = "generated_data") -> bytes:
+        cols = list(df.columns)
+        col_list = ", ".join(f'"{c}"' for c in cols)
+        lines = []
+        for _, row in df.iterrows():
+            vals = ", ".join(ExportService._sql_literal(v) for v in row.values)
+            lines.append(f'INSERT INTO "{table_name}" ({col_list}) VALUES ({vals});')
+        return "\n".join(lines).encode("utf-8")
 
     @staticmethod
     def to_notebook(df: pd.DataFrame, target_col: Optional[str] = None) -> bytes:

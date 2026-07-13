@@ -64,21 +64,9 @@ class CoordinatesGenerator(FieldGenerator):
             "precision": {"type": "integer", "default": 6}
         }
 
-class AddressGenerator(FieldGenerator):
-    def generate(self, config: Dict[str, Any]) -> Any:
-        return fake.address()
-
-    def validate_config(self, config: Dict[str, Any]) -> bool:
-        return True
-
-    @property
-    def config_schema(self) -> Dict[str, Any]:
-        return {}
-
-# Registering
+# Registering (address is registered once in personal.py with subtypes)
 registry.register("city", CityGenerator())
 registry.register("state", StateGenerator())
 registry.register("country", CountryGenerator())
 registry.register("zip_code", ZipCodeGenerator())
 registry.register("coordinates", CoordinatesGenerator())
-registry.register("address", AddressGenerator())

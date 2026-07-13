@@ -1,5 +1,5 @@
 from typing import Any, List, Dict, Optional
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, ConfigDict, AliasChoices
 
 class DistributionConfig(BaseModel):
     type: str # normal, uniform, exponential
@@ -41,11 +41,23 @@ class TableDefinition(BaseModel):
     correlations: List[Dict[str, Any]] = Field(default_factory=list)
 
 class RelationshipDefinition(BaseModel):
+    """Accepts both snake_case (API) and camelCase (frontend store) field names."""
+    model_config = ConfigDict(populate_by_name=True)
+
     id: str
-    parent_table: str # table id
-    parent_pk: str # field name (usually id)
-    child_table: str # table id
-    child_fk: str # field name (e.g., user_id)
+    parent_table: str = Field(
+        validation_alias=AliasChoices("parent_table", "parentTableId")
+    )
+    parent_pk: str = Field(
+        default="id",
+        validation_alias=AliasChoices("parent_pk", "parentPk"),
+    )
+    child_table: str = Field(
+        validation_alias=AliasChoices("child_table", "childTableId")
+    )
+    child_fk: str = Field(
+        validation_alias=AliasChoices("child_fk", "childFk")
+    )
     type: str = "one-to-many"
 
 class SchemaDefinition(BaseModel):

@@ -1,5 +1,5 @@
-from fastapi import APIRouter, HTTPException, BackgroundTasks
-from fastapi.responses import StreamingResponse
+from fastapi import APIRouter, HTTPException, BackgroundTasks, Query
+from fastapi.responses import StreamingResponse, Response
 from app.core.schema import SchemaDefinition, ValidationResult, SingleTableSchemaDefinition
 from app.core.pipeline import DataPipeline
 from app.generators import registry
@@ -12,6 +12,8 @@ import os
 import io
 import json
 import uuid
+import pandas as pd
+import numpy as np
 from google import genai
 from pydantic import BaseModel
 import traceback
@@ -831,6 +833,92 @@ async def ai_suggest_distribution(request: SuggestDistributionRequest):
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 
+
+class SuggestColumnConfigRequest(BaseModel):
+    column_definition: dict
+    table_context: Optional[List[str]] = None
+    available_types: Optional[List[str]] = None
+
+
+@router.post("/ai/suggest-column-config")
+async def ai_suggest_column_config(request: SuggestColumnConfigRequest):
+    """Detect column intent first, then suggest type, subtype/config, validation, samples."""
+    api_key = os.getenv("GOOGLE_API_KEY")
+    if not api_key:
+        raise HTTPException(status_code=500, detail="GOOGLE_API_KEY not found in backend environment")
+
+    try:
+        client = genai.Client(api_key=api_key)
+        generators = registry.list_generators()
+        available = request.available_types or list(generators.keys())
+        # Compact type catalog with subtype enums for the model
+        type_hints = []
+        for name in available:
+            info = generators.get(name) or {}
+            schema = info.get("config_schema") or {}
+            subtype = schema.get("subtype", {})
+            type_hints.append({
+                "type": name,
+                "category": info.get("category"),
+                "description": info.get("description"),
+                "subtypes": subtype.get("enum") if isinstance(subtype, dict) else None,
+            })
+
+        system_prompt = """
+        You are a synthetic data schema expert.
+        FIRST: infer what real-world data this column should contain from its name and current definition.
+        THEN: choose the best generator type and configuration.
+
+        Rules:
+        1. Detect intent (e.g. "Indian mobile phone", "US email", "customer age").
+        2. Pick suggested_type ONLY from the available types list.
+        3. For phone columns, set config.subtype to a country code when known: US, UK, IN, DE, FR, BR, JP, AU, E164, generic.
+        4. For currency, use subtype like USD, EUR, INR, etc.
+        5. For integers like age, set subtype age and sensible min/max.
+        6. Propose validation rules that match the intent (phone, email, range, length, regex, unique, enum, url, uuid, required).
+        7. For numeric range validation use params.min / params.max.
+        8. For phone validation include params.locale matching the subtype.
+        9. missing_data may be null unless the name implies optional/nullable data.
+        10. distribution is optional (for numeric columns only).
+
+        Respond with ONLY JSON:
+        {
+          "intent": "short human description of what belongs in this column",
+          "suggested_type": "phone",
+          "config": { "subtype": "IN", "format": "+91 ##########" },
+          "validation": { "rules": [ { "type": "phone", "params": { "locale": "IN" } } ] },
+          "missing_data": null,
+          "distribution": null,
+          "sample_preview": ["example1", "example2"],
+          "rationale": "why these choices"
+        }
+        """
+
+        payload = {
+            "column": request.column_definition,
+            "table_fields": request.table_context or [],
+            "available_types": type_hints[:80],
+        }
+
+        response = client.models.generate_content(
+            model="gemini-2.5-flash",
+            contents=f"{system_prompt}\n\nInput:\n{json.dumps(payload)}",
+        )
+        text = response.text or ""
+        if "```json" in text:
+            text = text.split("```json")[1].split("```")[0].strip()
+        elif "```" in text:
+            text = text.split("```")[1].split("```")[0].strip()
+
+        result = json.loads(text)
+        result["source"] = "ai"
+        return result
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+
 class SuggestRelationshipsRequest(BaseModel):
     columns_list: List[dict]
 
@@ -1337,14 +1425,23 @@ async def ai_imbalance_experiment(request: StressTestRequest):
 # so that FastAPI doesn't match "/export/multi/csv" as format="multi".
 
 @router.post("/export/multi/{format}")
-async def export_multi_table(format: str, schema: SchemaDefinition):
+async def export_multi_table(
+    format: str,
+    schema: SchemaDefinition,
+    delimiter: str = Query(","),
+    quote_char: str = Query('"'),
+    include_headers: bool = Query(True),
+):
     """Generate data from a multi-table schema and return it as a downloadable file."""
     try:
         data_dict, _ = relational_gen.generate(schema)
 
         if format == "csv":
             content = export_service.to_zip(
-                {name: df for name, df in data_dict.items()}
+                {name: df for name, df in data_dict.items()},
+                delimiter=delimiter,
+                quotechar=quote_char,
+                include_headers=include_headers,
             )
             return StreamingResponse(
                 io.BytesIO(content),
@@ -1360,20 +1457,16 @@ async def export_multi_table(format: str, schema: SchemaDefinition):
                 headers={"Content-Disposition": "attachment; filename=generated_data.json"}
             )
         elif format == "sql":
-            lines = []
+            chunks = []
             for table_name, df in data_dict.items():
-                cols = list(df.columns)
-                for _, row in df.iterrows():
-                    vals = ", ".join([f"'{str(v)}'" for v in row.values])
-                    lines.append(f"INSERT INTO {table_name} ({', '.join(cols)}) VALUES ({vals});")
-            sql_bytes = "\n".join(lines).encode("utf-8")
+                chunks.append(export_service.to_sql(df, table_name=table_name).decode("utf-8"))
+            sql_bytes = "\n\n".join(chunks).encode("utf-8")
             return StreamingResponse(
                 io.BytesIO(sql_bytes),
                 media_type="application/sql",
                 headers={"Content-Disposition": "attachment; filename=generated_data.sql"}
             )
         elif format == "excel":
-            import pandas as pd
             buf = io.BytesIO()
             with pd.ExcelWriter(buf, engine="openpyxl") as writer:
                 for table_name, df in data_dict.items():
@@ -1395,13 +1488,24 @@ async def export_multi_table(format: str, schema: SchemaDefinition):
 
 
 @router.post("/export/{format}")
-async def export_single_table(format: str, schema: SingleTableSchemaDefinition):
+async def export_single_table(
+    format: str,
+    schema: SingleTableSchemaDefinition,
+    delimiter: str = Query(","),
+    quote_char: str = Query('"'),
+    include_headers: bool = Query(True),
+):
     """Generate data from a single-table schema and return it as a downloadable file."""
     try:
         df, _ = pipeline.run(schema)
 
         if format == "csv":
-            content = export_service.to_csv(df)
+            content = export_service.to_csv(
+                df,
+                delimiter=delimiter,
+                quotechar=quote_char,
+                include_headers=include_headers,
+            )
             return StreamingResponse(
                 io.BytesIO(content),
                 media_type="text/csv",
@@ -1415,13 +1519,7 @@ async def export_single_table(format: str, schema: SingleTableSchemaDefinition):
                 headers={"Content-Disposition": "attachment; filename=generated_data.json"}
             )
         elif format == "sql":
-            table_name = "generated_data"
-            lines = []
-            cols = list(df.columns)
-            for _, row in df.iterrows():
-                vals = ", ".join([f"'{str(v)}'" for v in row.values])
-                lines.append(f"INSERT INTO {table_name} ({', '.join(cols)}) VALUES ({vals});")
-            sql_bytes = "\n".join(lines).encode("utf-8")
+            sql_bytes = export_service.to_sql(df, table_name="generated_data")
             return StreamingResponse(
                 io.BytesIO(sql_bytes),
                 media_type="application/sql",

@@ -10,22 +10,22 @@ import { TemplateSelector } from '@/components/TemplateSelector';
 import { DatasetPlayground } from '@/components/DatasetPlayground';
 import { ExperimentMode } from '@/components/ExperimentMode';
 import {
-  Settings,
   Download,
-  Share2,
   LayoutDashboard,
   Boxes,
   Zap,
   BarChart2,
   FlaskConical,
+  Dices,
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
+import { ToastHost } from '@/components/ToastHost';
 
 export default function DashboardPage() {
   const [view, setView] = useState<'schema' | 'relationships' | 'playground' | 'experiment'>('schema');
   const [showTemplates, setShowTemplates] = useState(true);
   const [showExport, setShowExport] = useState(false);
-  const { fetchGenerators } = useSchemaStore();
+  const { fetchGenerators, seed, setSeed } = useSchemaStore();
 
   useEffect(() => {
     fetchGenerators();
@@ -41,11 +41,9 @@ export default function DashboardPage() {
             </div>
             <span className="text-xl font-black tracking-tighter">SyntheticEngine</span>
           </div>
-          <button className="p-2 hover:bg-white/5 rounded-full transition-colors text-white/40">
-            <Share2 className="w-5 h-5" />
-          </button>
         </nav>
         <TemplateSelector onSelect={() => setShowTemplates(false)} />
+        <ToastHost />
       </main>
     );
   }
@@ -114,6 +112,21 @@ export default function DashboardPage() {
         </div>
 
         <div className="flex items-center gap-3">
+          <div className="flex items-center gap-2 px-3 py-1.5 bg-white/5 border border-white/10 rounded-full">
+            <Dices className="w-3.5 h-3.5 text-white/40" />
+            <label className="text-[10px] font-bold text-white/40 uppercase">Seed</label>
+            <input
+              type="number"
+              value={seed ?? ''}
+              placeholder="random"
+              onChange={(e) => {
+                const v = e.target.value;
+                setSeed(v === '' ? null : parseInt(v, 10));
+              }}
+              className="w-20 bg-transparent text-xs text-white outline-none placeholder:text-white/20"
+              title="Optional seed for reproducible generation"
+            />
+          </div>
           <SaveLoadMenu />
           <button
             onClick={() => setShowExport(true)}
@@ -121,10 +134,6 @@ export default function DashboardPage() {
           >
             <Download className="w-3.5 h-3.5" />
             Export Dataset
-          </button>
-          <div className="w-px h-4 bg-white/10 mx-2" />
-          <button className="p-2 hover:bg-white/5 rounded-xl transition-colors text-white/40">
-            <Settings className="w-5 h-5" />
           </button>
         </div>
       </nav>
@@ -180,6 +189,7 @@ export default function DashboardPage() {
       </div>
 
       <ExportModal isOpen={showExport} onClose={() => setShowExport(false)} />
+      <ToastHost />
     </main>
   );
 }

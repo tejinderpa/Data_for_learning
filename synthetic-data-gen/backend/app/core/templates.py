@@ -28,7 +28,7 @@ TEMPLATES = [
                     "id": "products", "name": "Products",
                     "fields": [
                         {"id": "p1", "name": "id", "type": "integer", "required": True},
-                        {"id": "p2", "name": "product_name", "type": "string", "required": True},
+                        {"id": "p2", "name": "product_name", "type": "product_name", "required": True},
                         {"id": "p3", "name": "price", "type": "currency", "required": True}
                     ]
                 },

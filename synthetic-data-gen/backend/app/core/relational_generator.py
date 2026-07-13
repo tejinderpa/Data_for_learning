@@ -28,7 +28,9 @@ class RelationalGenerator:
             single_schema = SingleTableSchemaDefinition(
                 fields=table_def.fields,
                 row_count=row_count,
-                seed=schema.seed
+                seed=schema.seed,
+                constraints=table_def.constraints or [],
+                correlations=table_def.correlations or [],
             )
             
             # 1. Run pipeline

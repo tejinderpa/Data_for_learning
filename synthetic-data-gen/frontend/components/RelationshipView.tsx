@@ -1,11 +1,38 @@
 'use client';
 
-import React from 'react';
+import React, { useMemo, useState } from 'react';
 import { useSchemaStore } from '@/store/schema';
 import { Link2, Trash2, GitPullRequest, Plus, ChevronRight, Database } from 'lucide-react';
 
 export const RelationshipView = () => {
   const { tables, relationships, removeRelationship, addRelationship } = useSchemaStore();
+  const [parentId, setParentId] = useState(tables[0]?.id || '');
+  const [childId, setChildId] = useState(tables[1]?.id || tables[0]?.id || '');
+  const [parentPk, setParentPk] = useState('id');
+  const [childFk, setChildFk] = useState('');
+
+  const parentTable = useMemo(() => tables.find(t => t.id === parentId), [tables, parentId]);
+  const childTable = useMemo(() => tables.find(t => t.id === childId), [tables, childId]);
+
+  const parentFields = parentTable?.fields || [];
+  const childFields = childTable?.fields || [];
+
+  // Keep sensible defaults when parent/child change
+  React.useEffect(() => {
+    if (!tables.find(t => t.id === parentId) && tables[0]) setParentId(tables[0].id);
+    if (!tables.find(t => t.id === childId) && tables[1]) setChildId(tables[1].id);
+  }, [tables, parentId, childId]);
+
+  React.useEffect(() => {
+    const pk = parentFields.find(f => f.name === 'id')?.name || parentFields[0]?.name || 'id';
+    setParentPk(pk);
+  }, [parentId, parentFields.length]);
+
+  React.useEffect(() => {
+    const suggested = parentTable ? `${parentTable.name.toLowerCase().replace(/\s+/g, '_')}_id` : 'parent_id';
+    const existing = childFields.find(f => f.name === suggested || f.name.endsWith('_id'));
+    setChildFk(existing?.name || suggested);
+  }, [childId, parentId, parentTable?.name, childFields.length]);
 
   if (tables.length < 2) {
     return (
@@ -17,6 +44,18 @@ export const RelationshipView = () => {
     );
   }
 
+  const handleConnect = () => {
+    if (!parentId || !childId || parentId === childId) return;
+    if (!parentPk || !childFk) return;
+    addRelationship({
+      parentTableId: parentId,
+      parentPk,
+      childTableId: childId,
+      childFk: childFk.trim(),
+      type: 'one-to-many',
+    });
+  };
+
   return (
     <div className="h-full flex flex-col bg-[#0a0a0c] text-white p-6 overflow-y-auto">
       <div className="mb-8 flex justify-between items-end">
@@ -25,7 +64,9 @@ export const RelationshipView = () => {
             <Database className="w-6 h-6 text-blue-500" />
             Data Relationships
           </h2>
-          <p className="text-sm text-white/40 mt-1">Define and visualize how your tables connect.</p>
+          <p className="text-sm text-white/40 mt-1">
+            Pick parent PK and child FK so multi-table generation keeps referential integrity.
+          </p>
         </div>
       </div>
 
@@ -35,53 +76,84 @@ export const RelationshipView = () => {
           <Plus className="w-3.5 h-3.5" />
           Create New Relationship
         </h3>
-        <div className="grid grid-cols-1 md:grid-cols-4 gap-4 items-end">
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-4 items-end">
           <div className="space-y-2">
             <label className="text-[10px] font-bold text-white/40 uppercase">Parent Table</label>
-            <select id="parent-table" className="w-full bg-[#18191f] border border-white/10 rounded-xl px-4 py-2.5 text-xs text-white focus:ring-2 focus:ring-blue-500/50 outline-none">
-                {tables.map(t => <option key={t.id} value={t.id} className="bg-[#18191f] text-white py-2">{t.name}</option>)}
+            <select
+              value={parentId}
+              onChange={(e) => setParentId(e.target.value)}
+              className="w-full bg-[#18191f] border border-white/10 rounded-xl px-4 py-2.5 text-xs text-white focus:ring-2 focus:ring-blue-500/50 outline-none"
+            >
+              {tables.map(t => (
+                <option key={t.id} value={t.id} className="bg-[#18191f] text-white py-2">{t.name}</option>
+              ))}
+            </select>
+          </div>
+          <div className="space-y-2">
+            <label className="text-[10px] font-bold text-white/40 uppercase">Parent PK</label>
+            <select
+              value={parentPk}
+              onChange={(e) => setParentPk(e.target.value)}
+              className="w-full bg-[#18191f] border border-white/10 rounded-xl px-4 py-2.5 text-xs text-white focus:ring-2 focus:ring-blue-500/50 outline-none"
+            >
+              {parentFields.length === 0 ? (
+                <option value="id">id (default)</option>
+              ) : (
+                parentFields.map(f => (
+                  <option key={f.id} value={f.name} className="bg-[#18191f]">{f.name}</option>
+                ))
+              )}
             </select>
           </div>
           <div className="space-y-2">
             <label className="text-[10px] font-bold text-white/40 uppercase">Child Table</label>
-            <select id="child-table" className="w-full bg-[#18191f] border border-white/10 rounded-xl px-4 py-2.5 text-xs text-white focus:ring-2 focus:ring-blue-500/50 outline-none">
-                {tables.map(t => <option key={t.id} value={t.id} className="bg-[#18191f] text-white py-2">{t.name}</option>)}
+            <select
+              value={childId}
+              onChange={(e) => setChildId(e.target.value)}
+              className="w-full bg-[#18191f] border border-white/10 rounded-xl px-4 py-2.5 text-xs text-white focus:ring-2 focus:ring-blue-500/50 outline-none"
+            >
+              {tables.map(t => (
+                <option key={t.id} value={t.id} className="bg-[#18191f] text-white py-2">{t.name}</option>
+              ))}
             </select>
           </div>
           <div className="space-y-2">
-            <label className="text-[10px] font-bold text-white/40 uppercase">Relationship</label>
-            <div className="h-10 flex items-center justify-center text-white/20">
-                <ChevronRight className="w-5 h-5" />
-            </div>
+            <label className="text-[10px] font-bold text-white/40 uppercase">Child FK</label>
+            <input
+              list="child-fk-fields"
+              value={childFk}
+              onChange={(e) => setChildFk(e.target.value)}
+              placeholder="e.g. user_id"
+              className="w-full bg-[#18191f] border border-white/10 rounded-xl px-4 py-2.5 text-xs text-white focus:ring-2 focus:ring-blue-500/50 outline-none"
+            />
+            <datalist id="child-fk-fields">
+              {childFields.map(f => (
+                <option key={f.id} value={f.name} />
+              ))}
+            </datalist>
+            <p className="text-[10px] text-white/25">Missing FK fields are auto-created on connect.</p>
           </div>
-          <button 
-            onClick={() => {
-                const parentId = (document.getElementById('parent-table') as HTMLSelectElement).value;
-                const childId = (document.getElementById('child-table') as HTMLSelectElement).value;
-                if (parentId === childId) return;
-                
-                const parent = tables.find(t => t.id === parentId);
-                const child = tables.find(t => t.id === childId);
-                
-                // For now, assume common pattern: parent.id -> child.parent_name_id
-                addRelationship({
-                    parentTableId: parentId,
-                    parentPk: 'id',
-                    childTableId: childId,
-                    childFk: `${parent?.name.toLowerCase()}_id`,
-                    type: 'one-to-many'
-                });
-            }}
-            className="h-10 bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold rounded-xl transition-all shadow-lg shadow-blue-500/20 active:scale-95 flex items-center justify-center gap-2"
+          <button
+            onClick={handleConnect}
+            disabled={parentId === childId || !parentPk || !childFk.trim()}
+            className="h-10 bg-blue-600 hover:bg-blue-500 disabled:opacity-30 text-white text-xs font-bold rounded-xl transition-all shadow-lg shadow-blue-500/20 active:scale-95 flex items-center justify-center gap-2"
           >
             <Link2 className="w-4 h-4" />
             Connect
           </button>
         </div>
+        <div className="mt-4 flex items-center gap-2 text-white/20 text-xs">
+          <span>{parentTable?.name || 'Parent'}</span>
+          <ChevronRight className="w-4 h-4" />
+          <span className="text-blue-400/60">{parentPk}</span>
+          <ChevronRight className="w-4 h-4" />
+          <span>{childTable?.name || 'Child'}</span>
+          <ChevronRight className="w-4 h-4" />
+          <span className="text-purple-400/60">{childFk || '…'}</span>
+        </div>
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-5 gap-8">
-        {/* Relationship List */}
         <div className="space-y-4 lg:col-span-2">
           <h3 className="text-xs font-black text-blue-400 uppercase tracking-widest mb-4">Active Connections</h3>
           {relationships.length === 0 ? (
@@ -100,21 +172,19 @@ export const RelationshipView = () => {
                       <Link2 className="w-5 h-5 text-blue-400" />
                     </div>
                     <div>
-                      <div className="flex items-center gap-2 text-sm font-bold">
-                        <span className="text-white">{parent?.name || 'Unknown'}</span>
-                        <ChevronRight className="w-4 h-4 text-white/20" />
-                        <span className="text-white">{child?.name || 'Unknown'}</span>
+                      <div className="text-sm font-bold text-white">
+                        {parent?.name || '?'} → {child?.name || '?'}
                       </div>
-                      <div className="text-xs text-white/40 font-mono mt-1 bg-black/40 inline-block px-2 py-0.5 rounded-md">
+                      <div className="text-[10px] text-white/40 mt-0.5 font-mono">
                         {rel.parentPk} → {rel.childFk}
                       </div>
                     </div>
                   </div>
-                  <button 
+                  <button
                     onClick={() => removeRelationship(rel.id)}
-                    className="p-2 hover:bg-red-500/20 rounded-xl text-white/20 hover:text-red-400 transition-all opacity-0 group-hover:opacity-100"
+                    className="p-2 rounded-lg text-white/20 hover:text-red-400 hover:bg-red-500/10 opacity-0 group-hover:opacity-100 transition-all"
                   >
-                    <Trash2 className="w-5 h-5" />
+                    <Trash2 className="w-4 h-4" />
                   </button>
                 </div>
               );
@@ -122,68 +192,14 @@ export const RelationshipView = () => {
           )}
         </div>
 
-        {/* Visual Diagram */}
-        <div className="relative lg:col-span-3 min-h-[500px] bg-gradient-to-b from-white/[0.02] to-transparent border border-white/5 rounded-3xl overflow-hidden p-8 flex items-center justify-center shadow-2xl shadow-black/40">
-            <svg className="w-full h-full" viewBox="0 0 500 500">
-                <defs>
-                    <filter id="glow" x="-20%" y="-20%" width="140%" height="140%">
-                        <feGaussianBlur stdDeviation="4" result="blur" />
-                        <feComposite in="SourceGraphic" in2="blur" operator="over" />
-                    </filter>
-                    <linearGradient id="boxGrad" x1="0%" y1="0%" x2="100%" y2="100%">
-                        <stop offset="0%" stopColor="#1e1b4b" />
-                        <stop offset="100%" stopColor="#0f172a" />
-                    </linearGradient>
-                    <linearGradient id="lineGrad" x1="0%" y1="0%" x2="100%" y2="0%">
-                        <stop offset="0%" stopColor="#3b82f6" stopOpacity="0.8" />
-                        <stop offset="100%" stopColor="#8b5cf6" stopOpacity="0.8" />
-                    </linearGradient>
-                </defs>
-                
-                {relationships.map((rel, i) => {
-                    const parentIdx = tables.findIndex(t => t.id === rel.parentTableId);
-                    const childIdx = tables.findIndex(t => t.id === rel.childTableId);
-                    if (parentIdx === -1 || childIdx === -1) return null;
-
-                    const px = 50 + (parentIdx % 2) * 250 + 140; // Right edge of parent
-                    const py = 50 + Math.floor(parentIdx / 2) * 120 + 40; // Center Y of parent
-                    const cx = 50 + (childIdx % 2) * 250; // Left edge of child
-                    const cy = 50 + Math.floor(childIdx / 2) * 120 + 40; // Center Y of child
-
-                    // Draw smooth bezier curve
-                    return (
-                        <g key={rel.id}>
-                            <path 
-                                d={`M ${px} ${py} C ${px + 40} ${py}, ${cx - 40} ${cy}, ${cx} ${cy}`} 
-                                stroke="url(#lineGrad)" 
-                                strokeWidth="3" 
-                                fill="none"
-                                filter="url(#glow)"
-                            />
-                            <circle cx={px} cy={py} r="4" fill="#3b82f6" filter="url(#glow)" />
-                            <circle cx={cx} cy={cy} r="4" fill="#8b5cf6" filter="url(#glow)" />
-                        </g>
-                    );
-                })}
-
-                {tables.map((table, i) => {
-                    const x = 50 + (i % 2) * 250;
-                    const y = 50 + Math.floor(i / 2) * 120;
-                    return (
-                        <g key={table.id} className="transition-all hover:opacity-90 cursor-pointer">
-                            {/* Card Background */}
-                            <rect x={x} y={y} width="140" height="80" rx="16" fill="url(#boxGrad)" stroke="rgba(255,255,255,0.1)" strokeWidth="1" />
-                            {/* Card Header Background */}
-                            <path d={`M ${x} ${y+16} a 16 16 0 0 1 16 -16 h 108 a 16 16 0 0 1 16 16 v 16 h -140 v -16 z`} fill="rgba(59,130,246,0.15)" />
-                            <path d={`M ${x} ${y+32} h 140`} stroke="rgba(255,255,255,0.05)" strokeWidth="1" />
-                            {/* Table Name */}
-                            <text x={x + 70} y={y + 21} textAnchor="middle" fill="#ffffff" fontSize="12" fontWeight="bold" className="drop-shadow-lg">{table.name}</text>
-                            {/* Fields Count */}
-                            <text x={x + 70} y={y + 55} textAnchor="middle" fill="#9ca3af" fontSize="10">{table.fields.length} Field{table.fields.length !== 1 ? 's' : ''}</text>
-                        </g>
-                    );
-                })}
-            </svg>
+        <div className="lg:col-span-3 p-6 rounded-3xl bg-white/[0.02] border border-white/5">
+          <h3 className="text-xs font-black text-white/30 uppercase tracking-widest mb-4">How it works</h3>
+          <ul className="space-y-3 text-sm text-white/40">
+            <li>1. Parent rows get unique sequential <code className="text-white/60">id</code> values when type is integer.</li>
+            <li>2. Child FK columns are filled only with values that exist in the parent PK.</li>
+            <li>3. Generation order is topological — parents always run before children.</li>
+            <li>4. Use <strong className="text-white/60">Playground</strong> or <strong className="text-white/60">Export</strong> to generate multi-table data.</li>
+          </ul>
         </div>
       </div>
     </div>

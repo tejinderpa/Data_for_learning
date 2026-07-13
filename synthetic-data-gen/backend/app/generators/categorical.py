@@ -35,3 +35,4 @@ class EnumGenerator(FieldGenerator):
 # Registering
 registry.register("boolean", BooleanGenerator())
 registry.register("enum", EnumGenerator())
+registry.register("category", EnumGenerator())  # alias used by templates/scenarios

@@ -12,3 +12,4 @@ httpx
 supabase
 python-dotenv
 google-genai
+scikit-learn

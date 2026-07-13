@@ -25,12 +25,10 @@ export const TemplateSelector = ({ onSelect }: { onSelect: () => void }) => {
   useEffect(() => {
     const fetchData = async () => {
       try {
-        const [templatesRes, scenariosRes] = await Promise.all([
-          axios.get(`${API_URL}/templates`),
-          axios.get(`${API_URL}/scenarios`)
-        ]);
-        setTemplates(templatesRes.data);
-        setScenarios(scenariosRes.data);
+        const templatesRes = await axios.get(`${API_URL}/templates`).catch(() => ({ data: [] }));
+        const scenariosRes = await axios.get(`${API_URL}/scenarios`).catch(() => ({ data: [] }));
+        setTemplates(templatesRes.data || []);
+        setScenarios(scenariosRes.data || []);
       } catch (error) {
         console.error('Failed to fetch templates or scenarios', error);
       }

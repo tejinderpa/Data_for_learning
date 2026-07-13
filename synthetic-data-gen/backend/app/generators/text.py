@@ -76,9 +76,30 @@ class TextPatternGenerator(FieldGenerator):
             "pattern": {"type": "string", "default": r"[A-Z]{3}-\d{4}"}
         }
 
+class StringGenerator(FieldGenerator):
+    """Generic short string — used by templates that declare type 'string'."""
+    category = "Text"
+    description = "Short capitalized string / label"
+
+    def generate(self, config: Dict[str, Any]) -> Any:
+        words = config.get("word_count", 2)
+        parts = [fake.word().capitalize() for _ in range(max(1, int(words)))]
+        return " ".join(parts)
+
+    def validate_config(self, config: Dict[str, Any]) -> bool:
+        return True
+
+    @property
+    def config_schema(self) -> Dict[str, Any]:
+        return {
+            "word_count": {"type": "integer", "default": 2}
+        }
+
 # Registering
 registry.register("sentence", SentenceGenerator())
 registry.register("paragraph", ParagraphGenerator())
 registry.register("lorem_ipsum", LoremIpsumGenerator())
 registry.register("word", WordGenerator())
 registry.register("text_pattern", TextPatternGenerator())
+registry.register("string", StringGenerator())
+registry.register("text", ParagraphGenerator())  # alias for templates

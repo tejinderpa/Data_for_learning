@@ -3,6 +3,7 @@
 :root {
   --background: #020617;
   --foreground: #f8fafc;
+  --menu-bg: #12131a;
 }
 
 body {
@@ -20,4 +21,17 @@ body {
   background: linear-gradient(135deg, #a5b4fc 0%, #6366f1 100%);
   -webkit-background-clip: text;
   -webkit-text-fill-color: transparent;
+}
+
+/* Fallback for any remaining native selects (prefer OpaqueSelect custom menus). */
+select {
+  background-color: #12131a !important;
+  color: #f8fafc !important;
+  color-scheme: dark;
+}
+
+select option,
+select optgroup {
+  background-color: #12131a !important;
+  color: #f8fafc !important;
 }

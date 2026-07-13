@@ -45,8 +45,10 @@ class DataPipeline:
                 if not gen:
                     raise ValueError("Critical error: fallback 'word' generator missing.")
             
-            # Inject field ID for increment/counters
-            field_config = {**field.config, "__field_id__": field.id}
+            # Inject field ID for increment/counters; merge top-level subtype if set
+            field_config = {**(field.config or {}), "__field_id__": field.id}
+            if getattr(field, "subtype", None) and "subtype" not in field_config:
+                field_config["subtype"] = field.subtype
             
             # 2. Distribution Application
             if field.distribution:
@@ -57,18 +59,23 @@ class DataPipeline:
                     values = gen.generate_batch(field_config, row_count)
             else:
                 values = gen.generate_batch(field_config, row_count)
+
+            # Ensure unique sequential IDs for PK-like integer fields
+            if self._should_force_unique_sequence(field):
+                start = int(field_config.get("start", 1))
+                values = list(range(start, start + row_count))
             
             data[field.name] = values
 
         df = pd.DataFrame(data)
 
-        # STAGE 3: Noise Injection (Placeholder)
+        # STAGE 3: Noise Injection
         df = self._inject_noise(df, schema)
 
         # STAGE 3.5: Advanced Semantics (Correlations & Constraints)
         df = self._apply_semantics(df, schema)
 
-        # STAGE 4: Missing Value Injection (Placeholder)
+        # STAGE 4: Missing Value Injection
         df = self._inject_missing_values(df, schema)
 
         # STAGE 5.5: Formulas
@@ -81,6 +88,21 @@ class DataPipeline:
         df = self._format_data(df, schema)
 
         return df, report
+
+    @staticmethod
+    def _should_force_unique_sequence(field: FieldConfig) -> bool:
+        """Force sequential unique values for PK-like integer / increment fields.
+
+        Only exact primary-key names (id/pk) or fields marked unique — never
+        foreign keys like user_id.
+        """
+        numeric_id_types = {"integer", "increment", "auto_increment"}
+        if field.type not in numeric_id_types:
+            return False
+        if field.unique:
+            return True
+        name = (field.name or "").lower()
+        return name in {"id", "pk"}
 
     def _apply_distribution(self, field: FieldConfig, count: int) -> List[Any]:
         """Stage 2: Apply statistical distributions to numeric fields"""

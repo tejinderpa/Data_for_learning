@@ -3,21 +3,38 @@ import random
 from .base import FieldGenerator, registry
 from typing import Any, Dict
 
+# Semantic subtype presets for integer fields
+_INTEGER_SUBTYPES = {
+    "generic": {"min": 0, "max": 100},
+    "age": {"min": 0, "max": 120},
+    "score": {"min": 0, "max": 100},
+    "quantity": {"min": 1, "max": 500},
+    "year": {"min": 1970, "max": 2030},
+    "rating": {"min": 1, "max": 5},
+}
+
+
 class IntegerGenerator(FieldGenerator):
     category = "Numeric"
     description = "Random integer within a range"
+
     def generate(self, config: Dict[str, Any]) -> Any:
-        min_val = config.get("min", 0)
-        max_val = config.get("max", 100)
+        subtype = config.get("subtype", "generic")
+        presets = _INTEGER_SUBTYPES.get(subtype, _INTEGER_SUBTYPES["generic"])
+        min_val = config.get("min", presets["min"])
+        max_val = config.get("max", presets["max"])
         step = config.get("step", 1)
         dist = config.get("distribution", "uniform")
-        
+
+        if min_val > max_val:
+            min_val, max_val = max_val, min_val
+
         if dist == "normal":
             mean = (min_val + max_val) / 2
-            std = (max_val - min_val) / 6
+            std = max((max_val - min_val) / 6, 1)
             val = int(np.random.normal(mean, std))
             return max(min_val, min(max_val, val))
-        
+
         return random.randrange(min_val, max_val + 1, step)
 
     def validate_config(self, config: Dict[str, Any]) -> bool:
@@ -26,10 +43,15 @@ class IntegerGenerator(FieldGenerator):
     @property
     def config_schema(self) -> Dict[str, Any]:
         return {
+            "subtype": {
+                "type": "string",
+                "enum": list(_INTEGER_SUBTYPES.keys()),
+                "default": "generic",
+            },
             "min": {"type": "integer", "default": 0},
             "max": {"type": "integer", "default": 100},
             "step": {"type": "integer", "default": 1},
-            "distribution": {"type": "string", "enum": ["uniform", "normal"], "default": "uniform"}
+            "distribution": {"type": "string", "enum": ["uniform", "normal"], "default": "uniform"},
         }
 
 class FloatGenerator(FieldGenerator):
@@ -61,14 +83,30 @@ class FloatGenerator(FieldGenerator):
             "distribution": {"type": "string", "enum": ["uniform", "normal"], "default": "uniform"}
         }
 
+_CURRENCY_MAP = {
+    "USD": "$",
+    "EUR": "€",
+    "GBP": "£",
+    "INR": "₹",
+    "JPY": "¥",
+    "AUD": "A$",
+    "CAD": "C$",
+    "BRL": "R$",
+}
+
+
 class CurrencyGenerator(FieldGenerator):
     category = "Numeric"
     description = "Formatted currency value"
+
     def generate(self, config: Dict[str, Any]) -> Any:
         min_val = config.get("min", 0.0)
         max_val = config.get("max", 1000.0)
-        symbol = config.get("symbol", "$")
+        subtype = config.get("subtype", "USD")
+        symbol = config.get("symbol") or _CURRENCY_MAP.get(subtype, "$")
         val = random.uniform(min_val, max_val)
+        if subtype == "JPY":
+            return f"{symbol}{int(val)}"
         return f"{symbol}{val:.2f}"
 
     def validate_config(self, config: Dict[str, Any]) -> bool:
@@ -77,9 +115,14 @@ class CurrencyGenerator(FieldGenerator):
     @property
     def config_schema(self) -> Dict[str, Any]:
         return {
+            "subtype": {
+                "type": "string",
+                "enum": list(_CURRENCY_MAP.keys()),
+                "default": "USD",
+            },
             "min": {"type": "number", "default": 0.0},
             "max": {"type": "number", "default": 1000.0},
-            "symbol": {"type": "string", "default": "$"}
+            "symbol": {"type": "string", "default": "$", "optional": True},
         }
 
 class PercentageGenerator(FieldGenerator):
